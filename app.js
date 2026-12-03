@@ -54,7 +54,7 @@
   const RANKS = ['Новичок', 'Ученик', 'Знаток', 'Практик', 'Эрудит', 'Профи', 'Эксперт', 'Мастер', 'Гуру', 'Легенда'];
   // Слова-омографы: одно написание, разное ударение — подписываем значение
   const WORD_CONTEXT = { 'Отзыв': 'о книге', 'отзЫв': 'посла из страны' };
-  const TABS = ['game', 'levels', 'progress'];
+  const TABS = ['game', 'levels', 'blitz', 'progress'];
 
   /* ---------- Утилиты ---------- */
   const $ = (id) => document.getElementById(id);
@@ -245,8 +245,12 @@
         b.type = 'button';
         b.className = 'tile';
         b.style.setProperty('--i', i);
-        b.textContent = ch.toUpperCase(); // регистр не выдаёт ответ
-        b.setAttribute('aria-label', 'Буква ' + ch.toUpperCase() + ', номер ' + (i + 1));
+        // регистр не выдаёт ответ; «ё» всегда ударная, поэтому до ответа
+        // показываем её как «Е», иначе ответ виден сразу
+        const shown = ch.toLowerCase() === 'ё' ? 'Е' : ch.toUpperCase();
+        b.textContent = shown;
+        b.setAttribute('aria-label', 'Буква ' + shown + ', номер ' + (i + 1));
+        if (ch.toLowerCase() === 'ё') b.dataset.yo = '1';
         b.addEventListener('click', () => onAnswer(i));
         row.appendChild(b);
       }
@@ -264,6 +268,8 @@
     el.wordBox.classList.add('is-locked');
     tiles[picked].classList.add(ok ? 'is-correct' : 'is-wrong');
     if (!ok) tiles[right].classList.add('is-correct');
+    // после ответа возвращаем «Ё» на место
+    tiles.forEach((t) => { if (t.dataset.yo) t.textContent = 'Ё'; });
     // над верной буквой — значок ударения (у «ё» ударение и так очевидно)
     if (tiles[right].textContent !== 'Ё') {
       const acc = document.createElement('i');
@@ -541,10 +547,12 @@
   /* ---------- Навигация ---------- */
   function goTab(name) {
     state.tab = name;
-    const id = 'screen-' + (name === 'game' ? state.gameView : name);
+    if (name !== 'blitz' && bz.view === 'blitzplay') finishBlitz(true); // ушли с вкладки — партия окончена
+    const id = 'screen-' + (name === 'game' ? state.gameView : name === 'blitz' ? bz.view : name);
     el.screens.forEach((s) => s.classList.toggle('hidden', s.id !== id));
     el.tabs.forEach((b) => b.classList.toggle('is-active', b.dataset.tab === name));
     el.tabbar.style.setProperty('--tab-i', TABS.indexOf(name));
+    if (name === 'blitz' && bz.view === 'blitz') renderBzModes();
     if (name === 'levels') renderLevels();
     else if (name === 'progress') renderProgress();
     else if (state.gameView === 'game') sizeTiles();
@@ -622,6 +630,216 @@
     confettiRaf = requestAnimationFrame(tick);
   }
 
+  /* ==========================================================================
+     БЛИЦ: 60 секунд, серии и множитель очков. Данные — BLITZ_DATA (blitz.js),
+     собранный из банка заданий бота, и словарь ударений STRESS_DATA.
+     ========================================================================== */
+  const BZ_TIME = 60;
+  const BZ = typeof BLITZ_DATA !== 'undefined' ? BLITZ_DATA : { norms: [], letters: [] };
+  const ALL_STRESS = LEVELS.flat();
+
+  // Вопрос «верно / ошибка» для ударения: слово с верным ударением или со сдвинутым
+  function stressCard() {
+    const w = ALL_STRESS[(Math.random() * ALL_STRESS.length) | 0];
+    const right = stressIndex(w);
+    const vowels = [...w.toLowerCase()].map((c, i) => ('аеёиоуыэюя'.includes(c) ? i : -1)).filter((i) => i >= 0 && i !== right);
+    const ok = !vowels.length || Math.random() < 0.5;
+    const low = w.toLowerCase().replace(/ё/g, 'е'); // «ё» всегда ударная — не выдаём ответ
+    const at = ok ? right : vowels[(Math.random() * vowels.length) | 0];
+    const html = esc(low.slice(0, at)) + '<span class="st">' + esc(low[at]) + '</span>' + esc(low.slice(at + 1));
+    return { type: 'tf', html, ok, answerHtml: wordHtml(w), plain: w };
+  }
+
+  function normCard() {
+    const x = BZ.norms[(Math.random() * BZ.norms.length) | 0];
+    const html = esc(x.t).replace(/([А-ЯЁ]{2,}(?:[- ][А-ЯЁ]{2,})?)/g, '<span class="hl">$1</span>');
+    return { type: 'tf', html, ok: x.ok, answerHtml: x.ok ? 'Здесь всё верно' : 'Правильно: <b>' + esc(x.fix) + '</b>', plain: x.t };
+  }
+
+  function letterCard() {
+    const x = BZ.letters[(Math.random() * BZ.letters.length) | 0];
+    const html = esc(x.w).replace('_', '<span class="gap">?</span>');
+    const opts = shuffle(x.o.map((o) => o || '—'));
+    const full = x.w.replace('_', x.a.toUpperCase());
+    return { type: 'pick', html, opts, right: x.a || '—', answerHtml: esc(full), plain: full };
+  }
+
+  const BZ_MODES = [
+    { id: 'stress', title: 'Ударения', sub: 'Верно ли стоит ударение?', icon: 'target', tone: 'primary', make: stressCard, ready: () => ALL_STRESS.length > 0 },
+    { id: 'norms', title: 'Нормы', sub: 'Паронимы и формы слов: верно или ошибка?', icon: 'book', tone: 'amber', make: normCard, ready: () => BZ.norms.length > 0 },
+    { id: 'letters', title: 'Орфография', sub: 'Вставь букву: корни, приставки, суффиксы', icon: 'pen', tone: 'good', make: letterCard, ready: () => BZ.letters.length > 0 },
+  ];
+
+  const bz = { mode: null, view: 'blitz', score: 0, combo: 0, right: 0, wrong: 0, end: 0, raf: 0, card: null, busy: false, misses: [], best: {} };
+  const bzEl = {
+    modes: $('bzModes'), time: $('bzTime'), timerFg: $('bzTimerFg'), timer: $('bzTimer'), score: $('bzScore'), combo: $('bzCombo'),
+    stage: $('bzStage'), card: $('bzCard'), actions: $('bzActions'),
+    resBadge: $('bzResBadge'), resTitle: $('bzResTitle'), resScore: $('bzResScore'), resSub: $('bzResSub'), review: $('bzReview'),
+  };
+  const mult = () => (bz.combo >= 10 ? 4 : bz.combo >= 6 ? 3 : bz.combo >= 3 ? 2 : 1);
+
+  function renderBzModes() {
+    bzEl.modes.innerHTML = '';
+    BZ_MODES.forEach((m, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'bz-mode is-' + m.tone + (m.ready() ? '' : ' is-locked');
+      b.style.setProperty('--i', i);
+      const best = bz.best[m.id] || 0;
+      b.innerHTML =
+        `<span class="bm-ico">${icon(m.icon)}</span>` +
+        `<span class="bm-main"><span class="bm-title">${esc(m.title)}</span><span class="bm-sub">${esc(m.sub)}</span></span>` +
+        `<span class="bm-best">${m.ready() ? (best ? icon('trophy') + best : icon('bolt')) : 'скоро'}</span>`;
+      b.addEventListener('click', () => {
+        if (!m.ready()) { hap.bad(); return; }
+        hap.sel();
+        startBlitz(m);
+      });
+      bzEl.modes.appendChild(b);
+    });
+  }
+
+  function bzShow(view) {
+    bz.view = view;
+    if (state.tab === 'blitz') goTab('blitz');
+  }
+
+  function startBlitz(m) {
+    bz.mode = m;
+    bz.score = 0; bz.combo = 0; bz.right = 0; bz.wrong = 0; bz.misses = [];
+    bz.end = performance.now() + BZ_TIME * 1000;
+    bzEl.timer.classList.remove('is-low');
+    renderHud();
+    bzShow('blitzplay');
+    nextCard(true);
+    cancelAnimationFrame(bz.raf);
+    const C = 119.38; // 2πr, r = 19
+    const tick = (now) => {
+      const left = Math.max(0, bz.end - now);
+      bzEl.time.textContent = Math.ceil(left / 1000);
+      bzEl.timerFg.style.strokeDashoffset = C * (1 - left / (BZ_TIME * 1000));
+      bzEl.timer.classList.toggle('is-low', left < 10000);
+      if (left <= 0) return finishBlitz();
+      bz.raf = requestAnimationFrame(tick);
+    };
+    bz.raf = requestAnimationFrame(tick);
+  }
+
+  function renderHud(pop) {
+    bzEl.score.textContent = bz.score;
+    bzEl.combo.textContent = '×' + mult();
+    bzEl.combo.dataset.m = mult();
+    if (pop) { bzEl.combo.classList.remove('pop'); void bzEl.combo.offsetWidth; bzEl.combo.classList.add('pop'); }
+  }
+
+  function nextCard(first) {
+    const c = bz.mode.make();
+    bz.card = c;
+    bz.busy = false;
+    const card = bzEl.card;
+    card.className = 'bz-card' + (first ? '' : ' in');
+    card.style.transform = '';
+    card.innerHTML = `<div class="bc-text${c.type === 'pick' ? ' is-word' : ''}">${c.html}</div>`;
+    if (c.type === 'tf') {
+      bzEl.actions.innerHTML =
+        `<button class="bz-btn is-bad" data-v="0" type="button">${icon('x')}<span>Ошибка</span></button>` +
+        `<button class="bz-btn is-good" data-v="1" type="button">${icon('check')}<span>Верно</span></button>`;
+    } else {
+      bzEl.actions.innerHTML = c.opts.map((o) => `<button class="bz-btn is-letter" data-v="${esc(o)}" type="button"><span>${esc(o.toUpperCase())}</span></button>`).join('');
+    }
+    [...bzEl.actions.children].forEach((b) => b.addEventListener('click', () => answerBlitz(b.dataset.v, b)));
+  }
+
+  function floatText(text, good) {
+    const f = document.createElement('div');
+    f.className = 'bz-float ' + (good ? 'is-good' : 'is-bad');
+    f.textContent = text;
+    bzEl.stage.appendChild(f);
+    setTimeout(() => f.remove(), 900);
+  }
+
+  function answerBlitz(v, btn, dir) {
+    if (bz.busy || !bz.card || state.tab !== 'blitz' || bz.view !== 'blitzplay') return;
+    bz.busy = true;
+    const c = bz.card;
+    const ok = c.type === 'tf' ? (v === '1') === c.ok : v === c.right;
+    if (ok) {
+      bz.combo += 1; bz.right += 1;
+      const gain = 10 * mult();
+      bz.score += gain;
+      hap.ok();
+      floatText('+' + gain, true);
+      renderHud(bz.combo === 3 || bz.combo === 6 || bz.combo === 10);
+    } else {
+      bz.combo = 0; bz.wrong += 1;
+      bz.misses.push(c);
+      hap.bad();
+      floatText(c.type === 'tf' ? (c.ok ? 'Было верно' : 'Тут ошибка') : 'Правильно: ' + c.right.toUpperCase(), false);
+      renderHud();
+    }
+    if (btn) btn.classList.add(ok ? 'hit' : 'miss');
+    const card = bzEl.card;
+    const out = dir || (c.type === 'tf' ? (v === '1' ? 1 : -1) : 0);
+    card.classList.add(ok ? 'is-right' : 'is-wrong');
+    if (out) card.style.transform = `translateX(${out * 120}%) rotate(${out * 18}deg)`;
+    card.classList.add(out ? 'fly' : 'pop-out');
+    setTimeout(() => { if (bz.view === 'blitzplay') nextCard(); }, ok ? 260 : 650);
+  }
+
+  // Смахивание карточки «верно / ошибка»
+  (function bindSwipe() {
+    let x0 = null, dx = 0;
+    bzEl.card.addEventListener('pointerdown', (e) => {
+      if (!bz.card || bz.card.type !== 'tf' || bz.busy) return;
+      x0 = e.clientX; dx = 0; bzEl.card.setPointerCapture(e.pointerId); bzEl.card.classList.add('drag');
+    });
+    bzEl.card.addEventListener('pointermove', (e) => {
+      if (x0 === null) return;
+      dx = e.clientX - x0;
+      bzEl.card.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
+      bzEl.card.dataset.lean = dx > 30 ? 'good' : dx < -30 ? 'bad' : '';
+    });
+    const end = () => {
+      if (x0 === null) return;
+      bzEl.card.classList.remove('drag');
+      bzEl.card.dataset.lean = '';
+      const d = dx; x0 = null;
+      if (Math.abs(d) > 80) answerBlitz(d > 0 ? '1' : '0', null, d > 0 ? 1 : -1);
+      else bzEl.card.style.transform = '';
+    };
+    bzEl.card.addEventListener('pointerup', end);
+    bzEl.card.addEventListener('pointercancel', end);
+  })();
+
+  function finishBlitz(quit) {
+    cancelAnimationFrame(bz.raf);
+    if (bz.view !== 'blitzplay') return;
+    const m = bz.mode;
+    const prev = bz.best[m.id] || 0;
+    const record = bz.score > prev;
+    if (record) { bz.best[m.id] = bz.score; storeSet('blitz_best_' + m.id, String(bz.score)); }
+    const total = bz.right + bz.wrong;
+    bzEl.resBadge.className = 'result-badge ' + (record && bz.score ? 'is-gold' : 'is-violet');
+    bzEl.resBadge.innerHTML = icon(record && bz.score ? 'trophy' : 'bolt');
+    bzEl.resTitle.textContent = record && bz.score ? 'Новый рекорд!' : quit ? 'Игра окончена' : 'Время вышло!';
+    bzEl.resSub.textContent = total
+      ? `Верно ${bz.right} из ${total} · точность ${Math.round((bz.right / total) * 100)}%` + (prev && !record ? ` · рекорд ${prev}` : '')
+      : 'Ни одного ответа — попробуй ещё раз!';
+    const seen = new Set();
+    const misses = bz.misses.filter((c) => !seen.has(c.plain) && seen.add(c.plain)).slice(0, 8);
+    bzEl.review.innerHTML = misses.length
+      ? '<h3>Разбор ошибок</h3>' + misses.map((c) => `<div class="bz-miss${c.ok ? ' was-ok' : ''}"><div class="q">${c.html}</div><div class="a">${c.answerHtml}</div></div>`).join('')
+      : '';
+    bzShow('blitzres');
+    countUp(bzEl.resScore, bz.score, 900);
+    if (record && bz.score) { hap.ok(); setTimeout(() => confetti(140), 250); }
+  }
+
+  async function loadBlitzBest() {
+    const vals = await Promise.all(BZ_MODES.map((m) => storeGet('blitz_best_' + m.id)));
+    BZ_MODES.forEach((m, i) => { bz.best[m.id] = parseInt(vals[i], 10) || 0; });
+  }
+
   /* ---------- Запуск ---------- */
   function bind() {
     el.tabs.forEach((b) => b.addEventListener('click', () => {
@@ -629,6 +847,9 @@
       goTab(b.dataset.tab);
     }));
     $('levelStrip').addEventListener('click', () => { hap.sel(); goTab('levels'); });
+    $('bzQuit').addEventListener('click', () => { hap.sel(); finishBlitz(true); });
+    $('bzAgain').addEventListener('click', () => { hap.sel(); startBlitz(bz.mode); });
+    $('bzToModes').addEventListener('click', () => { hap.sel(); bzShow('blitz'); });
     el.nextBtn.addEventListener('click', nextWord);
     $('resetBtn').addEventListener('click', askReset);
     window.addEventListener('resize', sizeTiles);
@@ -656,7 +877,7 @@
     const reveal = () => document.body.classList.add('ready');
     const failsafe = setTimeout(reveal, 3500);
     try {
-      await loadState();
+      await Promise.all([loadState(), loadBlitzBest()]);
       renderChips();
       startLevel(state.highest, { calm: true });
     } finally {

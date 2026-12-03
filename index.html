@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F1F2FA">
-<title>Ударения — тренажёр</title>
+<title>ЕГЭ по русскому — тренажёр</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
   // Тема выбирается до первой отрисовки, чтобы не было вспышки не того цвета.
@@ -20,7 +20,7 @@
 </script>
 <link rel="preload" href="fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -48,6 +48,10 @@
   <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6M10 22h4"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></symbol>
   <symbol id="i-crown" viewBox="0 0 24 24"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7z"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
   <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
 </svg>
 
@@ -59,8 +63,8 @@
     <div class="brand">
       <div class="logo" aria-hidden="true"><span>а</span></div>
       <div class="brand-text">
-        <div class="brand-title">Ударения</div>
-        <div class="brand-sub">ЕГЭ · задание 4</div>
+        <div class="brand-title">Русский · ЕГЭ</div>
+        <div class="brand-sub">тренажёр заданий</div>
       </div>
     </div>
     <div class="chips">
@@ -159,6 +163,55 @@
       </button>
     </section>
 
+    <!-- БЛИЦ: выбор режима -->
+    <section class="screen hidden" id="screen-blitz">
+      <div class="screen-head">
+        <h1>Блиц</h1>
+        <p>60 секунд, серии и множитель очков</p>
+      </div>
+      <div class="bz-modes" id="bzModes"></div>
+      <div class="how">
+        <h3>Как играть</h3>
+        <ol>
+          <li><i>1</i><span>Отвечай как можно быстрее: за минуту нужно успеть как можно больше.</span></li>
+          <li><i>2</i><span>Серия верных ответов поднимает множитель до ×4. Ошибка сбрасывает серию.</span></li>
+          <li><i>3</i><span>Карточку «верно / ошибка» можно смахнуть: вправо — верно, влево — ошибка.</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- БЛИЦ: игра -->
+    <section class="screen hidden" id="screen-blitzplay">
+      <div class="bz-hud">
+        <div class="bz-timer" id="bzTimer">
+          <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="bg" cx="22" cy="22" r="19"/><circle class="fg" id="bzTimerFg" cx="22" cy="22" r="19"/></svg>
+          <b id="bzTime">60</b>
+        </div>
+        <div class="bz-score"><span>Очки</span><b id="bzScore">0</b></div>
+        <div class="bz-combo" id="bzCombo">×1</div>
+      </div>
+      <div class="bz-stage" id="bzStage">
+        <div class="bz-card" id="bzCard"></div>
+      </div>
+      <div class="bz-actions" id="bzActions"></div>
+      <button class="btn btn-ghost bz-quit" id="bzQuit" type="button">Закончить</button>
+    </section>
+
+    <!-- БЛИЦ: итог -->
+    <section class="screen hidden" id="screen-blitzres">
+      <div class="result">
+        <div class="result-badge is-violet" id="bzResBadge"></div>
+        <h2 id="bzResTitle"></h2>
+        <div class="bz-res-score"><b id="bzResScore">0</b><span>очков</span></div>
+        <p id="bzResSub"></p>
+        <div class="bz-review" id="bzReview"></div>
+        <div class="result-actions">
+          <button class="btn btn-primary" id="bzAgain" type="button">Ещё раз</button>
+          <button class="btn btn-ghost" id="bzToModes" type="button">Другой режим</button>
+        </div>
+      </div>
+    </section>
+
     <!-- РЕЗУЛЬТАТ (повышение уровня, повторение, всё пройдено) -->
     <section class="screen hidden" id="screen-result">
       <div class="result">
@@ -183,6 +236,9 @@
     <button class="tab" data-tab="levels" type="button">
       <svg class="ico"><use href="#i-trophy"/></svg><span>Уровни</span>
     </button>
+    <button class="tab" data-tab="blitz" type="button">
+      <svg class="ico"><use href="#i-bolt"/></svg><span>Блиц</span>
+    </button>
     <button class="tab" data-tab="progress" type="button">
       <svg class="ico"><use href="#i-chart"/></svg><span>Прогресс</span>
     </button>
@@ -191,7 +247,8 @@
 
 <canvas id="confetti" aria-hidden="true"></canvas>
 
-<script src="data.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="data.js?v=4"></script>
+<script src="blitz.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
