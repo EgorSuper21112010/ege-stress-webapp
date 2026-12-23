@@ -528,6 +528,7 @@ body:not(.ready) #app { opacity: 0; }
 
 /* ударная буква в тексте + значок над ней */
 .st { position: relative; color: var(--good-text); }
+.st.is-yo::before { display: none; }
 .st::before {
   content: "";
   position: absolute;
@@ -904,6 +905,8 @@ body:not(.ready) #app { opacity: 0; }
 .bc-text.is-word { font-size: 30px; font-weight: 800; letter-spacing: .02em; }
 .bc-text .st { color: var(--primary-text); text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
 .bc-text .hl { color: var(--primary-text); font-weight: 800; }
+.bc-note { display: block; margin-top: 10px; font-size: 14px; font-weight: 700; color: var(--text-2); }
+.bz-miss .bc-note { display: inline; margin: 0 0 0 6px; font-size: 13px; }
 .bc-text .gap {
   display: inline-grid; place-items: center; min-width: 1.1em; margin: 0 2px; padding: 0 4px;
   border-radius: 8px; color: var(--primary-text); background: var(--primary-soft);

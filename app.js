@@ -79,7 +79,8 @@
   function wordHtml(word) {
     const i = stressIndex(word);
     const low = word.toLowerCase();
-    return esc(low.slice(0, i)) + '<span class="st">' + esc(low[i]) + '</span>' + esc(low.slice(i + 1));
+    const cls = low[i] === 'ё' ? 'st is-yo' : 'st'; // над «ё» штрих не рисуем: он ложится на точки
+    return esc(low.slice(0, i)) + `<span class="${cls}">` + esc(low[i]) + '</span>' + esc(low.slice(i + 1));
   }
 
   function shuffle(a) {
@@ -151,6 +152,9 @@
   const need = () => (state.review ? 1 : NEED);
   const learnedTotal = () => state.mastered.reduce((s, set) => s + set.size, 0);
   const completedCount = () => LEVELS.reduce((s, l, i) => s + (state.mastered[i].size >= l.length ? 1 : 0), 0);
+  // Первый открытый уровень, где ещё есть невыученные слова (-1 — всё выучено).
+  // Обычно это самый дальний уровень; раньше него — если слово в словаре исправили.
+  const nextOpen = () => LEVELS.findIndex((l, i) => i <= state.highest && state.mastered[i].size < l.length);
 
   function parseSet(raw, levelIdx) {
     const valid = new Set(LEVELS[levelIdx]);
@@ -424,14 +428,14 @@
   const toLevels = () => goTab('levels');
 
   function completeLevel(idx) {
-    const last = idx >= N - 1;
-    if (!last && idx === state.highest) {
+    if (idx < N - 1 && idx === state.highest) {
       state.highest = idx + 1;
       storeSet('highest_unlocked', String(state.highest));
     }
+    const next = nextOpen();
     hap.ok();
     const rank = 'Новое звание: ' + rankOf(completedCount());
-    if (last) {
+    if (next < 0) {
       showResult({
         tone: 'violet', icon: 'crown', confetti: 160,
         title: 'Все ' + N + ' уровней пройдены!',
@@ -444,9 +448,9 @@
       showResult({
         tone: 'gold', icon: 'trophy', confetti: 130,
         title: 'Уровень ' + (idx + 1) + ' пройден!',
-        sub: 'Выучено ' + LEVELS[idx].length + ' ' + plural(LEVELS[idx].length, ['слово', 'слова', 'слов']) + '. Дальше — уровень ' + (idx + 2) + ' «' + rankOf(idx + 1) + '».',
+        sub: 'Выучено ' + LEVELS[idx].length + ' ' + plural(LEVELS[idx].length, ['слово', 'слова', 'слов']) + '. Дальше — уровень ' + (next + 1) + ' «' + rankOf(next) + '».',
         rank,
-        primary: { label: 'Уровень ' + (idx + 2), fn: () => startLevel(idx + 1) },
+        primary: { label: 'Уровень ' + (next + 1), fn: () => startLevel(next) },
         secondary: { label: 'К уровням', fn: toLevels },
       });
     }
@@ -646,12 +650,20 @@
     const ok = !vowels.length || Math.random() < 0.5;
     const low = w.toLowerCase().replace(/ё/g, 'е'); // «ё» всегда ударная — не выдаём ответ
     const at = ok ? right : vowels[(Math.random() * vowels.length) | 0];
-    const html = esc(low.slice(0, at)) + '<span class="st">' + esc(low[at]) + '</span>' + esc(low.slice(at + 1));
+    // у «отзыв» верны оба ударения — без значения вопрос не имеет ответа
+    const note = WORD_CONTEXT[w] ? `<span class="bc-note">(${esc(WORD_CONTEXT[w])})</span>` : '';
+    const html = esc(low.slice(0, at)) + '<span class="st">' + esc(low[at]) + '</span>' + esc(low.slice(at + 1)) + note;
     return { type: 'tf', html, ok, answerHtml: wordHtml(w), plain: w };
   }
 
+  // Верных карточек в банке вчетверо больше, чем ошибочных. Берём поровну,
+  // иначе выгодно не читая жать «Верно».
+  const NORMS_OK = BZ.norms.filter((x) => x.ok);
+  const NORMS_BAD = BZ.norms.filter((x) => !x.ok);
+
   function normCard() {
-    const x = BZ.norms[(Math.random() * BZ.norms.length) | 0];
+    const pool = Math.random() < 0.5 ? NORMS_OK : NORMS_BAD;
+    const x = pool[(Math.random() * pool.length) | 0];
     const html = esc(x.t).replace(/([А-ЯЁ]{2,}(?:[- ][А-ЯЁ]{2,})?)/g, '<span class="hl">$1</span>');
     return { type: 'tf', html, ok: x.ok, answerHtml: x.ok ? 'Здесь всё верно' : 'Правильно: <b>' + esc(x.fix) + '</b>', plain: x.t };
   }
@@ -670,7 +682,7 @@
     { id: 'letters', title: 'Орфография', sub: 'Вставь букву: корни, приставки, суффиксы', icon: 'pen', tone: 'good', make: letterCard, ready: () => BZ.letters.length > 0 },
   ];
 
-  const bz = { mode: null, view: 'blitz', score: 0, combo: 0, right: 0, wrong: 0, end: 0, raf: 0, card: null, busy: false, misses: [], best: {} };
+  const bz = { mode: null, view: 'blitz', score: 0, combo: 0, right: 0, wrong: 0, end: 0, raf: 0, card: null, busy: false, misses: [], seen: new Set(), best: {} };
   const bzEl = {
     modes: $('bzModes'), time: $('bzTime'), timerFg: $('bzTimerFg'), timer: $('bzTimer'), score: $('bzScore'), combo: $('bzCombo'),
     stage: $('bzStage'), card: $('bzCard'), actions: $('bzActions'),
@@ -706,7 +718,7 @@
 
   function startBlitz(m) {
     bz.mode = m;
-    bz.score = 0; bz.combo = 0; bz.right = 0; bz.wrong = 0; bz.misses = [];
+    bz.score = 0; bz.combo = 0; bz.right = 0; bz.wrong = 0; bz.misses = []; bz.seen.clear();
     bz.end = performance.now() + BZ_TIME * 1000;
     bzEl.timer.classList.remove('is-low');
     renderHud();
@@ -733,7 +745,9 @@
   }
 
   function nextCard(first) {
-    const c = bz.mode.make();
+    let c = bz.mode.make();
+    for (let k = 0; k < 40 && bz.seen.has(c.plain); k++) c = bz.mode.make(); // без повторов за партию
+    bz.seen.add(c.plain);
     bz.card = c;
     bz.busy = false;
     const card = bzEl.card;
@@ -832,7 +846,7 @@
       : '';
     bzShow('blitzres');
     countUp(bzEl.resScore, bz.score, 900);
-    if (record && bz.score) { hap.ok(); setTimeout(() => confetti(140), 250); }
+    if (record && bz.score && state.tab === 'blitz') { hap.ok(); setTimeout(() => confetti(140), 250); }
   }
 
   async function loadBlitzBest() {
@@ -879,7 +893,8 @@
     try {
       await Promise.all([loadState(), loadBlitzBest()]);
       renderChips();
-      startLevel(state.highest, { calm: true });
+      const first = nextOpen();
+      startLevel(first < 0 ? state.highest : first, { calm: true });
     } finally {
       clearTimeout(failsafe);
       reveal();
@@ -888,7 +903,7 @@
 
   // Для отладки: добавь ?debug к адресу — состояние и функции будут в window.__ege
   if (/[?&]debug\b/.test(location.search)) {
-    window.__ege = { state, LEVELS, startLevel, nextWord, onAnswer, completeLevel, goTab, confetti, renderLevels, renderProgress, resetAll, saveMastered, renderChips, renderLevelStrip, showLevelDone, finishReview };
+    window.__ege = { state, LEVELS, startLevel, nextWord, onAnswer, completeLevel, goTab, confetti, renderLevels, renderProgress, resetAll, saveMastered, renderChips, renderLevelStrip, showLevelDone, finishReview, bz, BZ_MODES, startBlitz, finishBlitz };
   }
 
   init();
